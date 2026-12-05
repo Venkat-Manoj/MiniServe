@@ -1,0 +1,10 @@
+.venv/
+.model-cache/
+.cache/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.env
+*.log
+artifacts/*.json
+!artifacts/.gitkeep
