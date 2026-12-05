@@ -24,7 +24,7 @@ The test backend is opt-in via `MINISERVE_TEST_MODE=true` and `MINISERVE_MODEL=f
 - `static_batch`: collect requests for a bounded arrival window, then run one padded model batch. The queue is bounded; overloaded submissions receive HTTP 429. Invalid requests receive HTTP 422.
 - Continuous batching is not implemented. It requires incremental KV-cache scheduling and a backend capable of safely adding/removing active sequences, so MiniServe rejects that setting instead of presenting static micro-batches as continuous batching.
 
-`/health/live`, `/health/ready`, and `/metrics` are available. The API is bound to loopback by default. GPU memory is queried from PyTorch; KV-cache memory is an estimate from model dimensions and dtype, not a measurement of cache allocation. The benchmark reports request latency, not time to first token (TTFT), because the current API does not stream tokens. TTFT remains a required follow-up before performance comparison.
+`/health/live`, `/health/ready`, and `/metrics` are available. The API is bound to loopback by default. GPU memory is queried from PyTorch; KV-cache memory is an estimate from model dimensions and dtype, not a measurement of cache allocation. `POST /v1/generate/stream` emits Server-Sent Events (`delta`, then `done`) in `per_request` mode; it returns HTTP 409 in `static_batch` mode because streaming does not go through the static-batch scheduler. The existing batch benchmark reports request latency, not TTFT. A future streaming benchmark should record first-event latency and report it separately from offline generation latency.
 
 ## Tests and measurement
 
@@ -33,7 +33,7 @@ The test backend is opt-in via `MINISERVE_TEST_MODE=true` and `MINISERVE_MODEL=f
 & .\.venv\Scripts\python.exe scripts\benchmark.py --requests 100 --concurrency 4
 ```
 
-The project-local test suite reports 7 passed. It uses an injected deterministic fake model to exercise API validation, queue saturation/shutdown, and static batch composition; it does not assert language quality or GPU performance.
+The project-local test suite exercises API validation, queue saturation/shutdown, static batch composition, fake streaming SSE output and rejection of streaming in static-batch mode. It uses an injected deterministic fake model; it does not assert language quality or GPU performance.
 
 An offline real-model smoke study was run on the observed RTX 5050 using the pinned revision, FP16, and greedy decoding. This was a deliberately small check (2 requests per sweep, 12 output tokens maximum), not a representative benchmark. All four sweeps completed without request errors. Per-request throughput was 0.27 requests/s at concurrency 1 and 0.65 at concurrency 2; static batching was 0.58 at concurrency 1 and 1.36 at concurrency 2, with the concurrent static sweep observing batch size 2. A separate real API request returned HTTP 200 and 24 tokens in 20.55 seconds. The first decoded text fragment during the stream check arrived in 537 ms; this is a text-chunk approximation, not first-token latency. Peak allocated CUDA memory observed by the study was 1,236,872,704 bytes. These tiny samples are highly variable and do not support comparative or production performance claims. Full study data is in `artifacts/local-study.json`.
 

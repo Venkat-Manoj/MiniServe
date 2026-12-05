@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import time
+import json
 import psutil
 from contextlib import asynccontextmanager
 from typing import Any
@@ -9,7 +10,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
-from starlette.responses import Response
+from starlette.responses import Response, StreamingResponse
 
 from miniserve.engine import FakeEngine, TransformersEngine
 from miniserve.scheduler import BatchScheduler
@@ -78,6 +79,32 @@ def create_app(settings: Settings | None = None, engine: Any | None = None) -> F
         if "gpu_memory_allocated_bytes" in status: GPU_MEMORY.set(float(status["gpu_memory_allocated_bytes"]))
         if "kv_cache_estimate_bytes_per_token" in status: KV_ESTIMATE.set(float(status["kv_cache_estimate_bytes_per_token"]))
         return {"model": engine.model_id, **answer, "total_ms": round(duration * 1000, 3)}
+
+    @app.post("/v1/generate/stream")
+    async def generate_stream(request: GenerateRequest) -> StreamingResponse:
+        if config.mode != "per_request":
+            raise HTTPException(status_code=409, detail="Streaming is available only in per_request mode")
+        if not callable(getattr(engine, "stream_one", None)):
+            raise HTTPException(status_code=503, detail="The configured engine does not support streaming")
+
+        def events():
+            began = time.perf_counter()
+            fragments = 0
+            try:
+                for fragment in engine.stream_one(request.prompt, request.max_new_tokens):
+                    if fragment:
+                        fragments += 1
+                        yield f"data: {json.dumps({'delta': fragment}, ensure_ascii=False)}\n\n"
+                REQUESTS.labels(config.mode, "success").inc()
+                yield f"data: {json.dumps({'done': True, 'fragments': fragments, 'total_ms': round((time.perf_counter() - began) * 1000, 3)})}\n\n"
+            except Exception as exc:
+                REQUESTS.labels(config.mode, "error").inc()
+                yield f"data: {json.dumps({'error': f'Generation failed ({type(exc).__name__}).'})}\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        })
 
     @app.get("/metrics")
     async def metrics() -> Response: return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

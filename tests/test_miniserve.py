@@ -95,3 +95,29 @@ def test_fake_model_requires_explicit_test_mode(monkeypatch):
 
 def test_fake_streaming_emits_visible_test_mode_fragments():
     assert list(FakeEngine().stream_one("local test", 8)) == ["TEST MODE ", "stream response"]
+
+
+def test_stream_endpoint_emits_server_sent_events_and_completion_metadata():
+    async def scenario():
+        settings = Settings(mode="per_request", test_mode=True)
+        app = create_app(settings, engine=FakeEngine())
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.post("/v1/generate/stream", json={"prompt": "hello", "max_new_tokens": 8})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        assert '"delta": "TEST MODE "' in response.text
+        assert '"delta": "stream response"' in response.text
+        assert '"done": true' in response.text
+    asyncio.run(scenario())
+
+
+def test_stream_endpoint_rejects_static_batch_mode():
+    async def scenario():
+        app = create_app(Settings(mode="static_batch", test_mode=True), engine=FakeEngine())
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.post("/v1/generate/stream", json={"prompt": "hello"})
+        assert response.status_code == 409
+        assert "per_request mode" in response.json()["detail"]
+    asyncio.run(scenario())
