@@ -1,5 +1,7 @@
 # MiniServe
 
+[![MiniServe CI](https://github.com/Venkat-Manoj/MiniServe/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Venkat-Manoj/MiniServe/actions/workflows/ci.yml)
+
 MiniServe is an experimental local inference-server lab. Its initial implementation loads a Hugging Face causal language model and compares per-request generation against bounded static micro-batching. It is not a production inference server and does not claim to beat vLLM.
 
 ## Hardware and model
@@ -9,7 +11,7 @@ The observed machine reports an NVIDIA GeForce RTX 5050 with 8,151 MiB VRAM, dri
 Use the `.venv` only. The supported official PyTorch Windows CUDA 13.2 wheel is pinned in `requirements-cu132.txt`; the installer must be run in this project environment. Then install the remaining project packages, download the model into `.model-cache`, and do not set `trust_remote_code`.
 
 ```powershell
-& C:\Users\venka\miniconda3\python.exe -m venv .venv
+py -3.13 -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
 & .\.venv\Scripts\python.exe -m pip install --extra-index-url https://download.pytorch.org/whl/cu132 -r requirements-cu132.txt
 Copy-Item .env.example .env
@@ -33,7 +35,7 @@ The test backend is opt-in via `MINISERVE_TEST_MODE=true` and `MINISERVE_MODEL=f
 & .\.venv\Scripts\python.exe scripts\benchmark.py --requests 100 --concurrency 4
 ```
 
-The project-local test suite exercises API validation, queue saturation/shutdown, static batch composition, fake streaming SSE output and rejection of streaming in static-batch mode. It uses an injected deterministic fake model; it does not assert language quality or GPU performance.
+The project-local test suite exercises API validation, queue saturation/shutdown, static batch composition, fake streaming SSE output and rejection of streaming in static-batch mode. GitHub Actions runs these deterministic fake-model tests; CI does not load a real model or benchmark GPU performance. The tests do not assert language quality or GPU performance.
 
 An offline real-model smoke study was run on the observed RTX 5050 using the pinned revision, FP16, and greedy decoding. This was a deliberately small check (2 requests per sweep, 12 output tokens maximum), not a representative benchmark. All four sweeps completed without request errors. Per-request throughput was 0.27 requests/s at concurrency 1 and 0.65 at concurrency 2; static batching was 0.58 at concurrency 1 and 1.36 at concurrency 2, with the concurrent static sweep observing batch size 2. A separate real API request returned HTTP 200 and 24 tokens in 20.55 seconds. The first decoded text fragment during the stream check arrived in 537 ms; this is a text-chunk approximation, not first-token latency. Peak allocated CUDA memory observed by the study was 1,236,872,704 bytes. These tiny samples are highly variable and do not support comparative or production performance claims. Full study data is in `artifacts/local-study.json`.
 
