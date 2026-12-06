@@ -11,7 +11,7 @@ The observed machine reports an NVIDIA GeForce RTX 5050 with 8,151 MiB VRAM, dri
 Use the `.venv` only. The supported official PyTorch Windows CUDA 13.2 wheel is pinned in `requirements-cu132.txt`; the installer must be run in this project environment. Then install the remaining project packages, download the model into `.model-cache`, and do not set `trust_remote_code`.
 
 ```powershell
-py -3.13 -m venv .venv
+python -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
 & .\.venv\Scripts\python.exe -m pip install --extra-index-url https://download.pytorch.org/whl/cu132 -r requirements-cu132.txt
 Copy-Item .env.example .env
